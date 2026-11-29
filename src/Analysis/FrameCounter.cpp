@@ -249,7 +249,7 @@ void finishRead(PlayLayer* pl) {
     mute(false);
     bot.state = BotState::Idle;
     g.seconds = secondsSince(g.start);
-    g.frames = pl->m_gameState.m_currentProgress;
+    g.frames = Bot::get().frame;
     g.level = levelNameOf(pl);
     g.objects = static_cast<int>(countOf(pl->m_objects));
     g.phase = fc::Phase::Ready;
@@ -328,7 +328,7 @@ bool scro::fc::beginRead(std::string& error) {
 
 void scro::fc::beforeStep(GJBaseGameLayer* layer) {
     if (g.phase != Phase::Reading && g.phase != Phase::Playing) return;
-    int const frame = layer->m_gameState.m_currentProgress;
+    int const frame = Bot::get().frame;
     if (g.phase == Phase::Reading) {
         if (frame % kSampleEvery == 0 && frame > g.lastSample) {
             g.lastSample = frame;
@@ -346,7 +346,7 @@ void scro::fc::beforeStep(GJBaseGameLayer* layer) {
 
 void scro::fc::afterStep(PlayLayer* pl) {
     if (g.phase != Phase::Reading || !pl) return;
-    g.frame = pl->m_gameState.m_currentProgress;
+    g.frame = Bot::get().frame;
     g.percent = pl->getCurrentPercent();
     if (pl->m_player1 && pl->m_player1->m_isDead) {
         fail(fmt::format("The macro dies at step {} ({:.0f}%). Fix it in the Editor, then read again.", g.frame, g.percent));
@@ -538,7 +538,7 @@ void scro::fc::pressed(int window, PlayerObject* player) {
 class $modify(ScroFcLevel, PlayLayer) {
     void resetLevel() {
         PlayLayer::resetLevel();
-        scro::fc::levelReset(m_gameState.m_currentProgress);
+        scro::fc::levelReset(scro::Bot::get().frame);
     }
     void levelComplete() {
         if (scro::fc::onLevelComplete()) return;     // while reading, the end of the level is not shown
