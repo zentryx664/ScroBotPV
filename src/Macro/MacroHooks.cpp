@@ -2,8 +2,10 @@
 #include "Analysis/FrameCounter.hpp"
 #include "Labels/Labels.hpp"
 #include "Utils/Settings.hpp"
+#include "Hacks/FpsBoost.hpp"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 
@@ -14,42 +16,59 @@ static scro::Option& fixClick = scro::toggle("Global", "fixclick", "Fix Click",
 static bool const fixClickSection = (fixClick.section = "Misc", true);
 
 namespace {
-// Geometry Dash advances gameplay at 240 physics steps per second.
-// Match xdBot's clock: levelTime * TPS, rounded down, plus the upcoming step.
-constexpr double kMacroTPS = 240.0;
+// Use the same configured physics rate as the macro clock. This is TPS,
+// not the device's rendered FPS.
+constexpr double kFallbackTPS = 240.0;
+
+double macroTPS() {
+    double const value = static_cast<double>(scro::fps::tps());
+    return std::isfinite(value) && value > 0.0 ? value : kFallbackTPS;
+}
 
 int32_t currentMacroFrame(GJBaseGameLayer* layer) {
     if (!layer) return 0;
     double const elapsed = static_cast<double>(layer->m_gameState.m_levelTime);
     if (!std::isfinite(elapsed) || elapsed <= 0.0) return 1;
-    return std::max<int32_t>(1, static_cast<int32_t>(elapsed * kMacroTPS) + 1);
+    double const raw = elapsed * macroTPS();
+    if (!std::isfinite(raw)) return 1;
+    return std::max<int32_t>(1, static_cast<int32_t>(raw) + 1);
 }
 
 int g_lastProgress = -1, g_lastKey = -1;
 int g_curFrame = -1, g_prevFrame = -1;
 int g_lastPlaybackFrame = -1;
 
-// Frame window of an input: how many physics frames of room it has before
-// the neighbouring inputs. During playback both neighbours are known.
-int estimateWindow(Bot& bot, int frame) {
+// Measure the nearest interval between distinct press events for the same
+// player. Releases are deliberately ignored: hold duration is not a click
+// window. A lone click has no measurable neighbouring interval and returns 0.
+int estimateWindow(Bot const& bot, size_t actionIndex) {
     constexpr int kMax = 12;
-    if (bot.state == BotState::Playing && bot.injecting && bot.index > 0) {
-        auto const& acts = bot.actions;
-        long i = static_cast<long>(bot.index) - 1;
-        int f = acts[static_cast<size_t>(i)].frame;
-        long j = i - 1;
-        while (j >= 0 && acts[static_cast<size_t>(j)].frame == f) --j;
-        long k = i + 1;
-        while (k < static_cast<long>(acts.size()) && acts[static_cast<size_t>(k)].frame == f) ++k;
-        int prevGap = j >= 0 ? f - acts[static_cast<size_t>(j)].frame : kMax;
-        int nextGap = k < static_cast<long>(acts.size()) ? acts[static_cast<size_t>(k)].frame - f : kMax;
-        return std::clamp(std::min(prevGap, nextGap), 1, kMax);
+    if (actionIndex >= bot.actions.size()) return 0;
+    auto const& current = bot.actions[actionIndex];
+    if (!current.down) return 0;
+
+    int previousGap = std::numeric_limits<int>::max();
+    int nextGap = std::numeric_limits<int>::max();
+
+    for (size_t i = actionIndex; i > 0; --i) {
+        auto const& candidate = bot.actions[i - 1];
+        if (candidate.down && candidate.p1 == current.p1 && candidate.frame < current.frame) {
+            previousGap = current.frame - candidate.frame;
+            break;
+        }
     }
-    if (frame != g_curFrame) {
-        g_prevFrame = g_curFrame;
-        g_curFrame = frame;
+    for (size_t i = actionIndex + 1; i < bot.actions.size(); ++i) {
+        auto const& candidate = bot.actions[i];
+        if (candidate.down && candidate.p1 == current.p1 && candidate.frame > current.frame) {
+            nextGap = candidate.frame - current.frame;
+            break;
+        }
     }
-    return g_prevFrame < 0 ? kMax : std::clamp(frame - g_prevFrame, 1, kMax);
+
+    if (previousGap == std::numeric_limits<int>::max() &&
+        nextGap == std::numeric_limits<int>::max()) return 0;
+    int const gap = std::min(previousGap, nextGap);
+    return std::clamp(gap, 1, kMax);
 }
 }
 
@@ -70,10 +89,7 @@ class $modify(ScroMacroLayer, GJBaseGameLayer) {
             }
 
             if (down) labels::click();
-            if (down && scro::fc::enabled())
-                scro::fc::pressed(estimateWindow(bot, frame), m_player1);
 
-            // Record the same upcoming physics-step index that playback uses.
             if (bot.state == BotState::Recording && m_player1 && !m_player1->m_isDead) {
                 Action a{};
                 a.frame = frame;
@@ -87,28 +103,42 @@ class $modify(ScroMacroLayer, GJBaseGameLayer) {
     }
 
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
-        // xdBot dispatches recorded inputs after the game's original command
-        // processing. This keeps playback aligned with the level-time clock
-        // used when handleButton recorded the input.
+        auto& bot = Bot::get();
+
+        // Called once per physics command step, before the game advances. This
+        // is where Frame Counter captures/applies its saved position samples.
+        if (PlayLayer::get()) {
+            bot.frame = currentMacroFrame(this);
+            scro::fc::beforeStep(this);
+        }
+
         GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
 
-        auto& bot = Bot::get();
         if (!PlayLayer::get()) return;
 
         int const frame = currentMacroFrame(this);
         bot.frame = frame;
         if (bot.state != BotState::Playing) return;
 
-        // processCommands may run more than once for the same physics frame
-        // (half ticks / interpolation). Dispatch each recorded frame once.
+        // Only dispatch once per physics frame, even if the engine invokes
+        // command processing more than once for interpolation/half ticks.
         if (frame == g_lastPlaybackFrame) return;
         g_lastPlaybackFrame = frame;
 
         while (bot.index < bot.actions.size() && bot.actions[bot.index].frame <= frame) {
-            auto const& a = bot.actions[bot.index++];
+            size_t const actionIndex = bot.index++;
+            auto const& a = bot.actions[actionIndex];
+
             if (a.hasState) {
                 apply(m_player1, a.a);
                 if (m_gameState.m_isDualMode) apply(m_player2, a.b);
+            }
+
+            // Injected calls use the original base implementation, so count
+            // the click here rather than relying on the input hook re-entering.
+            if (a.down && scro::fc::enabled()) {
+                PlayerObject* player = a.p1 ? m_player1 : m_player2;
+                scro::fc::pressed(estimateWindow(bot, actionIndex), player);
             }
 
             bot.injecting = true;
@@ -116,7 +146,6 @@ class $modify(ScroMacroLayer, GJBaseGameLayer) {
             bot.injecting = false;
         }
 
-        // Keep the recorded input state, but stop injecting after the final event.
         if (bot.index >= bot.actions.size())
             bot.state = BotState::Idle;
     }
@@ -140,7 +169,6 @@ class $modify(ScroMacroPlay, PlayLayer) {
         } else if (bot.state == BotState::Playing) {
             bot.assistedRun = true;
             this->m_isTestMode = true;
-            // Preserve frame-zero legacy inputs when starting from the beginning.
             bot.seek(frame <= 1 ? 0 : frame);
         } else if (frame <= 1) {
             bot.assistedRun = false;
