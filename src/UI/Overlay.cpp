@@ -1,7 +1,9 @@
 #include "UI/Overlay.hpp"
+#include "Analysis/FrameCounter.hpp"
 #include "Hacks/FpsBoost.hpp"
 #include "Hacks/FrameStep.hpp"
 #include "Macro/Bot.hpp"
+#include "Notifications/Notify.hpp"
 #include "UI/Pages.hpp"
 #include "Utils/Settings.hpp"
 #include <Geode/modify/AppDelegate.hpp>
@@ -24,6 +26,9 @@ scro::Option& ballReset = scro::action("Theme", "ballreset", "Reset Ball",
     "Moves the ball back to where it starts.", [] { if (g_overlay) g_overlay->resetBallPosition(); }, 30);
 scro::Option& layoutReset = scro::action("Theme", "layoutreset", "Reset Layout",
     "Puts every window back in its starting place.", [] { if (g_overlay) g_overlay->resetLayout(); }, 40);
+scro::Option& themeSave = scro::action("Theme", "themesave", "Save Theme",
+    "Keeps the theme, gradient, sizes and window layout you have now, for every time you open the game.",
+    [] { if (g_overlay) g_overlay->savePreset(); }, 5);
 bool const wired = ([] {
     menuSize.onChange = [] { if (g_overlay) g_overlay->applyScale(); };
     ballSize.onChange = [] { if (g_overlay) g_overlay->applyBall(); };
@@ -105,6 +110,11 @@ bool Overlay::setup() {
     m_menu = CCNode::create();
     m_menuAnim->addChild(m_menu);
 
+    m_black = CCLayerColor::create({0, 0, 0, 255});
+    m_black->setContentSize(CCDirector::get()->getWinSize());
+    m_black->setVisible(false);
+    this->addChild(m_black, 4);
+
     m_info = CCNode::create();
     this->addChild(m_info, 6);
 
@@ -180,8 +190,8 @@ void Overlay::drawOne(Win& w) {
 
 void Overlay::redrawFor(std::string const& id) {
     if (!m_open) return;
-    // Macro / Editor windows depend on each other, everything else only on itself.
-    if (id != "Macro" && id != "Editor" && id != "Theme") {
+    // Auto / Editor windows depend on each other, everything else only on itself.
+    if (id != "Auto" && id != "Editor" && id != "Theme" && id != "Frame Counter" && id != "Rename") {
         for (auto& w : m_wins) if (w.id == id) { drawOne(w); return; }
     }
     drawAll();
@@ -223,14 +233,20 @@ void Overlay::makeWindows() {
         std::string cat = scro::kCategories[i];
         add(cat, 1.f, [this, cat](Page& p) { buildOptions(p, *this, cat); });
     }
-    add("Macro", 1.35f, [this](Page& p) { buildMacro(p, *this); });
-    add("Editor", kMobile ? 2.2f : 2.6f, [this](Page& p) { buildEditor(p, *this); });
+    add("Auto", 1.35f, [this](Page& p) { buildAuto(p, *this); });
+    add("Editor", kMobile ? 1.9f : 2.1f, [this](Page& p) { buildEditor(p, *this); });
     add("Theme", 1.2f, [this](Page& p) { buildTheme(p, *this); });
+    add("Frame Counter", kMobile ? 1.9f : 2.3f, [this](Page& p) { buildFcModal(p, *this); });
+    add("Rename", kMobile ? 2.4f : 2.8f, [this](Page& p) { buildRename(p, *this); });
+    m_wins[m_wins.size() - 2].modal = true;
+    m_wins[m_wins.size() - 1].modal = true;
 
     auto mod = Mod::get();
     for (size_t i = 0; i < m_wins.size(); ++i) {
         auto& w = m_wins[i];
         w.width = kSize.width * w.widthFactor * tabScale();
+        m_order.push_back(i);
+        if (w.modal) continue;
         auto key = "w-" + w.id;
         float fx = mod->getSavedValue<float>(key + "-x", kSavedMissing);
         float fy = mod->getSavedValue<float>(key + "-y", kSavedMissing);
@@ -242,9 +258,13 @@ void Overlay::makeWindows() {
             w.y = fy * m_win.height / menuScale();
             w.placed = true;
         }
-        m_order.push_back(i);
     }
     m_menu->setScale(menuScale());
+}
+
+bool Overlay::shown(Win const& w) const {
+    if (m_modal < 0) return !w.modal;
+    return &w == &m_wins[static_cast<size_t>(m_modal)];
 }
 
 void Overlay::measure(Win& w) {
@@ -261,9 +281,14 @@ void Overlay::autoLayout() {
     float const unit = kSize.width * tabScale() + gap;
     int const cols = std::max(1, static_cast<int>((menuW() - kMargin) / unit));
     std::vector<float> bottom(static_cast<size_t>(cols), kMargin);
+    bool any = false;
+    for (auto& w : m_wins) if (!w.modal && !w.placed) any = true;
+    if (!any) return;
+    for (auto& w : m_wins) if (!w.modal) measure(w);       // sizes are needed to place the new ones around the old
+    std::vector<Win*> fresh;
     for (auto& w : m_wins) {
-        if (w.placed) continue;
-        measure(w);
+        if (w.modal || w.placed) continue;
+        fresh.push_back(&w);
         int span = std::min(cols, std::max(1, static_cast<int>(std::ceil((w.width + gap) / unit))));
         int best = 0;
         float bestY = 1e9f;
@@ -282,6 +307,11 @@ void Overlay::autoLayout() {
         w.fy = w.y * menuScale() / m_win.height;
         for (int k = 0; k < span; ++k) bottom[static_cast<size_t>(best + k)] = bestY + h + gap;
     }
+    for (auto* w : fresh) {
+        resolveOverlap(*w);
+        w->fx = w->x * menuScale() / m_win.width;          // remember where it really ended up
+        w->fy = w->y * menuScale() / m_win.height;
+    }
 }
 
 void Overlay::drawWindow(Win& w) {
@@ -297,6 +327,12 @@ void Overlay::drawWindow(Win& w) {
     w.contentH = std::max(0.f, page.height() - kSize.gap);
     w.bodyH = std::min(w.contentH, maxBodyH());
     w.scroll = std::clamp(w.scroll, 0.f, std::max(0.f, w.contentH - w.bodyH));
+    if (w.modal) {
+        w.collapsed = false;
+        float const hh = titleH() + w.bodyH;
+        w.x = (menuW() - w.width) / 2.f;
+        w.y = (menuH() + hh) / 2.f;
+    }
     clampWindow(w);
 
     float const W = w.width, T = titleH();
@@ -339,12 +375,14 @@ void Overlay::drawWindow(Win& w) {
     }
     node->addChild(title, 4);
     node->addChild(label(w.id, T * 0.62f, rgb(ink), {0.5f, 0.5f}, {W / 2.f, body + T / 2.f}), 5);
-    // collapse glyph: a bar, plus a second bar when collapsed
-    auto glyph = CCDrawNode::create();
-    float gx = T * 0.5f, gy = body + T / 2.f, gl = T * 0.2f;
-    glyph->drawSegment({gx - gl, gy}, {gx + gl, gy}, 0.7f, f4(ink));
-    if (w.collapsed) glyph->drawSegment({gx, gy - gl}, {gx, gy + gl}, 0.7f, f4(ink));
-    node->addChild(glyph, 5);
+    // collapse glyph: a bar, plus a second bar when collapsed (modal windows cannot be collapsed)
+    if (!w.modal) {
+        auto glyph = CCDrawNode::create();
+        float gx = T * 0.5f, gy = body + T / 2.f, gl = T * 0.2f;
+        glyph->drawSegment({gx - gl, gy}, {gx + gl, gy}, 0.7f, f4(ink));
+        if (w.collapsed) glyph->drawSegment({gx, gy - gl}, {gx, gy + gl}, 0.7f, f4(ink));
+        node->addChild(glyph, 5);
+    }
 
     w.node = node;
     m_menu->addChild(node);
@@ -376,6 +414,10 @@ void Overlay::updateBar(Win& w) {
 void Overlay::drawAll() {
     for (size_t k = 0; k < m_order.size(); ++k) {
         auto& w = m_wins[m_order[k]];
+        if (!shown(w)) {
+            if (w.node) { w.node->removeFromParent(); w.node = nullptr; w.inner = nullptr; w.bar = nullptr; w.hits.clear(); }
+            continue;
+        }
         drawWindow(w);
         w.node->setZOrder(static_cast<int>(k));
     }
@@ -386,6 +428,7 @@ void Overlay::applyPositions() {
 }
 
 void Overlay::saveWindow(Win& w) {
+    if (w.modal) return;
     auto mod = Mod::get();
     auto key = "w-" + w.id;
     w.fx = w.x * menuScale() / m_win.width;
@@ -408,11 +451,11 @@ void Overlay::savePositions() {
     auto mod = Mod::get();
     mod->setSavedValue<float>("ui-ball-x", m_ballFrac.x);
     mod->setSavedValue<float>("ui-ball-y", m_ballFrac.y);
-    for (auto& w : m_wins) if (w.placed) saveWindow(w);
+    for (auto& w : m_wins) if (w.placed && !w.modal) saveWindow(w);
 }
 
 void Overlay::resetLayout() {
-    for (auto& w : m_wins) { w.placed = false; w.collapsed = false; w.scroll = 0.f; }
+    for (auto& w : m_wins) if (!w.modal) { w.placed = false; w.collapsed = false; w.scroll = 0.f; }
     autoLayout();
     if (m_open) drawAll();
     savePositions();
@@ -451,7 +494,7 @@ void Overlay::resolveOverlap(Win& w) {
     };
     auto hits = [&](float x, float y) {                      // y is the top edge
         for (auto const& o : m_wins) {
-            if (&o == &w || !o.placed) continue;
+            if (&o == &w || !o.placed || o.modal) continue;
             float oH = heightOf(o);
             if (x < o.x + o.width - eps && x + W > o.x + eps && y - H < o.y - eps && y > o.y - oH + eps) return true;
         }
@@ -468,7 +511,7 @@ void Overlay::resolveOverlap(Win& w) {
         if (d < bestD) { bestD = d; bestX = x; bestY = y; found = true; }
     };
     for (auto const& o : m_wins) {                           // flush against a neighbour first
-        if (&o == &w || !o.placed) continue;
+        if (&o == &w || !o.placed || o.modal) continue;
         float oH = heightOf(o);
         consider(o.x - W - gap, w.y);
         consider(o.x + o.width + gap, w.y);
@@ -500,7 +543,59 @@ void Overlay::openWindow(std::string const& id) {
     }
 }
 
-void Overlay::toggle() { m_open ? hide() : show(); }
+void Overlay::showModal(std::string const& id, bool black) {
+    for (size_t i = 0; i < m_wins.size(); ++i) {
+        if (!m_wins[i].modal || m_wins[i].id != id) continue;
+        m_modal = static_cast<int>(i);
+        if (!m_open) {
+            m_open = true;
+            m_menuAnim->stopAllActions();
+            m_menuAnim->setVisible(true);
+            m_menuAnim->setPosition({0.f, 0.f});
+            m_menuAnim->setScale(1.f);
+            m_menu->setPosition({0.f, 0.f});
+            m_menu->setScale(menuScale());
+        }
+        m_black->setContentSize(m_win);
+        m_black->setVisible(black);
+        bringToFront(i);
+        drawAll();
+        updateBall();
+        return;
+    }
+}
+
+void Overlay::closeModal() {
+    m_modal = -1;
+    m_black->setVisible(false);
+    if (m_open) drawAll();
+    updateBall();
+}
+
+void Overlay::savePreset() {
+    style::commitTheme();
+    scro::save();
+    flushSave();
+    scro::notify("Theme saved");
+}
+
+void Overlay::updateBall() {
+    if (!m_ball) return;
+    bool show = true;
+    if (m_modal >= 0 && m_black->isVisible()) show = false;
+    else if (!m_open && PlayLayer::get()) {
+        // while a level is being played the ball stays out of the way; it comes back with the pause menu
+        auto scene = CCDirector::get()->getRunningScene();
+        bool menuUp = scene && (scene->getChildByType<PauseLayer>(0) || scene->getChildByType<EndLevelLayer>(0));
+        show = menuUp;
+    }
+    if (m_ball->isVisible() != show) m_ball->setVisible(show);
+}
+
+void Overlay::toggle() {
+    if (m_modal >= 0) return;                 // a modal screen has to be closed from its own buttons
+    m_open ? hide() : show();
+}
 
 void Overlay::show() {
     m_open = true;
@@ -519,6 +614,7 @@ void Overlay::show() {
 }
 
 void Overlay::hide() {
+    if (m_modal >= 0) { m_modal = -1; m_black->setVisible(false); }
     m_open = false;
     m_menuAnim->stopAllActions();
     m_menuAnim->setPosition(m_ballPos);
@@ -528,6 +624,7 @@ void Overlay::hide() {
     m_info->removeAllChildren();
     m_infoText.clear();
     pulseBall();
+    updateBall();
 }
 
 void Overlay::refresh() {
@@ -575,6 +672,7 @@ std::uint64_t Overlay::signature() const {
     mix(pl && pl->m_isPracticeMode);
     mix(paused);
     mix(scro::stepper::frozen());
+    mix(static_cast<std::uint64_t>(scro::fc::phase()));
     return s;
 }
 
@@ -584,6 +682,7 @@ void Overlay::update(float dt) {
         // wait until the size has been the same for two frames, and ignore bogus sizes while the app resumes
         if (win.width == m_pendingWin.width && win.height == m_pendingWin.height && win.width >= 100.f && win.height >= 100.f) {
             m_win = win;
+            m_black->setContentSize(m_win);
             layout();
             if (m_open) drawAll();
         }
@@ -598,7 +697,23 @@ void Overlay::update(float dt) {
     static float enforceT = 0.f;
     enforceT += dt;
     if (enforceT >= 1.f) { enforceT = 0.f; scro::fps::enforce(); }   // keeps the locked frame rate locked
+    updateBall();
+    if (m_modal >= 0 && m_wins[static_cast<size_t>(m_modal)].id == "Frame Counter") {
+        // the screen closes itself when the Frame Counter is over or the level goes away
+        auto const phase = scro::fc::phase();
+        if (phase == scro::fc::Phase::Off || phase == scro::fc::Phase::Playing) {
+            closeModal();
+            if (phase == scro::fc::Phase::Playing) hide();
+        }
+    }
     if (!m_open) return;
+    if (m_modal >= 0 && m_wins[static_cast<size_t>(m_modal)].id == "Frame Counter" && scro::fc::reading()) {
+        m_modalPoll += dt;
+        if (m_modalPoll >= 0.12f) {                    // the read screen counts up while the level is read
+            m_modalPoll = 0.f;
+            drawAll();
+        }
+    }
     m_poll += dt;
     if (m_poll < 0.2f) return;
     m_poll = 0.f;
@@ -624,6 +739,7 @@ int Overlay::windowAt(CCPoint world, bool& onTitle) const {
     auto p = toMenu(world);
     for (size_t k = m_order.size(); k-- > 0;) {
         auto const& w = m_wins[m_order[k]];
+        if (!shown(w) || !w.node) continue;
         float body = w.collapsed ? 0.f : w.bodyH;
         float H = titleH() + body;
         if (p.x >= w.x && p.x <= w.x + w.width && p.y >= w.y - H && p.y <= w.y) {
@@ -660,11 +776,13 @@ bool Overlay::ccTouchBegan(CCTouch* t, CCEvent*) {
 
     // Test against the actual transformed sprite rectangle, with a small
     // touch margin. This remains accurate when the button is scaled.
+    if (!m_ball->isVisible() && !m_open) return false;
     auto ballLocal = m_ball->convertToNodeSpace(world);
     auto ballContentSize = m_ball->getContentSize();
     float const marginX = 6.f / std::max(0.001f, std::abs(m_ball->getScaleX()));
     float const marginY = 6.f / std::max(0.001f, std::abs(m_ball->getScaleY()));
-    if (CCRect(-marginX, -marginY, ballContentSize.width + marginX * 2.f,
+    if (m_ball->isVisible() && m_modal < 0 &&
+        CCRect(-marginX, -marginY, ballContentSize.width + marginX * 2.f,
                ballContentSize.height + marginY * 2.f).containsPoint(ballLocal)) {
         m_zone = Zone::Ball;
         m_touching = true;
@@ -674,7 +792,7 @@ bool Overlay::ccTouchBegan(CCTouch* t, CCEvent*) {
     if (!m_open) return false;
     bool onTitle = false;
     int idx = windowAt(world, onTitle);
-    if (idx < 0) return false;
+    if (idx < 0) return m_modal >= 0;                   // a modal screen blocks everything behind it
     m_touching = true;
     m_cur = idx;
     m_zone = onTitle ? Zone::Title : Zone::Body;
@@ -708,6 +826,7 @@ void Overlay::ccTouchMoved(CCTouch* t, CCEvent*) {
             auto& w = m_wins[static_cast<size_t>(m_cur)];
             auto d = toMenu(world) - toMenu(m_last);
             if (m_zone == Zone::Title) {
+                if (w.modal) { m_last = world; return; }
                 w.x += d.x;
                 w.y += d.y;
                 clampWindow(w);
@@ -745,6 +864,7 @@ void Overlay::ccTouchEnded(CCTouch*, CCEvent*) {
     if (cur < 0) return;
     auto& w = m_wins[static_cast<size_t>(cur)];
     if (zone == Zone::Title) {
+        if (w.modal) return;
         if (moved) {
             resolveOverlap(w);                       // never leave a window lying on top of another
             saveWindow(w);
@@ -774,6 +894,10 @@ void Overlay::ccTouchCancelled(CCTouch*, CCEvent*) {
 // ---- keyboard and wheel (desktop) ------------------------------------------------------------
 
 void Overlay::keyDown(enumKeyCodes key, double) {
+    if (m_modal >= 0 && m_wins[static_cast<size_t>(m_modal)].id == "Rename") {
+        if (renameKey(static_cast<int>(key))) { m_tappedId = "Rename"; refresh(); m_tappedId.clear(); }
+        return;
+    }
     if (key == KEY_Tab) m_tabHeld = true;
     else if (key == KEY_W && m_tabHeld) toggle();
 }
@@ -784,6 +908,7 @@ void Overlay::keyUp(enumKeyCodes key, double) {
 
 bool Overlay::scrollWheel(float y, float x) {
     if (!m_open) return false;
+    if (m_modal >= 0 && !m_wins[static_cast<size_t>(m_modal)].modal) return false;
     bool onTitle = false;
     int idx = windowAt(getMousePos(), onTitle);
     if (idx < 0) return false;

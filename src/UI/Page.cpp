@@ -107,6 +107,18 @@ void Page::rowStep(std::string const& s, std::string const& value, std::function
     m_y += h + kSize.gap;
 }
 
+void Page::rowProgress(float fraction, ccColor4B fill) {
+    auto const& t = theme();
+    float h = rowH();
+    box(0.f, m_y, m_w, h, t.card);
+    float const pad = kSize.pad + 2.f, bh = h * 0.42f, top = m_y + (h - bh) / 2.f;
+    float const full = m_w - pad * 2.f;
+    box(pad, top, full, bh, t.line);
+    float const part = full * std::clamp(fraction, 0.f, 1.f);
+    if (part > 0.5f) box(pad, top, part, bh, fill);
+    m_y += h + kSize.gap;
+}
+
 void Page::rowCells(std::vector<Cell> const& cells) {
     if (cells.empty()) return;
     auto const& t = theme();

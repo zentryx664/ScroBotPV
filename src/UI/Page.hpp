@@ -42,6 +42,7 @@ public:
     void rowAction(std::string const& s, Btn kind, std::function<void()> fn);
     void rowToggle(std::string const& s, bool on, std::function<void()> fn);
     void rowStep(std::string const& s, std::string const& value, std::function<void()> dec, std::function<void()> inc);
+    void rowProgress(float fraction, ccColor4B fill);                                  // a bar, 0..1
     void rowCells(std::vector<Cell> const& cells);                                     // equal buttons side by side
     void rowWithCells(std::string const& s, std::function<void()> fn, std::vector<Cell> const& right, float cellW);
     float rowHeight() const;

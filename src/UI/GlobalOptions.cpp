@@ -10,7 +10,7 @@ static auto& macroPolicy = scro::action("Global", "macropolicy", "Macro Safety P
             "OK")->show();
     }, 10);
 static auto& macroFolder = scro::action("Global", "macrofolder", "Open Macro Folder",
-    "Opens the folder that holds your .scro macro files.", [] {
+    "Opens the folder that holds your .gdr macros and .fcm files.", [] {
         (void)utils::file::openFolder(scro::Bot::dir().string());
     }, 10);
 static auto& dataFolder = scro::action("Global", "datafolder", "Open Data Folder",

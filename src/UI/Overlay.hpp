@@ -34,6 +34,10 @@ public:
     void resetLayout();
     void openWindow(std::string const& id); // expand a window and bring it to the front
     void setInfo(std::string const& text);  // line shown at the bottom of the screen
+    void showModal(std::string const& id, bool black);   // a centred window that blocks the others
+    void closeModal();
+    bool modalActive() const { return m_modal >= 0; }
+    void savePreset();                      // keep the theme, sizes and layout for next time
 
     void registerWithTouchDispatcher() override;
     bool ccTouchBegan(CCTouch* t, CCEvent* e) override;
@@ -55,6 +59,7 @@ private:
         float x = 0.f, y = 0.f;             // top-left corner, in menu coordinates
         bool collapsed = false;
         bool placed = false;                // has a position (saved or computed)
+        bool modal = false;                 // shown on its own, centred, over a dimmed screen
         float scroll = 0.f;
         float contentH = 0.f, bodyH = 0.f;
         CCNode* node = nullptr;
@@ -84,6 +89,8 @@ private:
     void clampWindow(Win& w);
     void bringToFront(size_t index);
     void resolveOverlap(Win& w);             // move a dropped window to the nearest free spot
+    bool shown(Win const& w) const;          // modal windows only while they are open
+    void updateBall();                       // the ball is hidden while a level is being played
 public:
     void flushSave();                        // write the saved positions to disk now
 private:
@@ -104,6 +111,9 @@ private:
     CCNode* m_menu = nullptr;               // scaled container for the windows
     std::string m_tappedId;                 // window whose button is being handled
     CCNode* m_ball = nullptr;
+    CCLayerColor* m_black = nullptr;        // covers the screen behind a black modal
+    int m_modal = -1;                       // index of the open modal window
+    float m_modalPoll = 0.f;
     CCNode* m_info = nullptr;
     std::string m_infoText;
     float m_infoLeft = 0.f;

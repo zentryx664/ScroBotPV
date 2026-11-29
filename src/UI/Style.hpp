@@ -16,7 +16,8 @@ int themeCount();
 Theme const& themeAt(int index);
 Theme const& theme();
 int themeIndex();
-void setTheme(int index);
+void setTheme(int index);          // applies the theme for now
+void commitTheme();                // keeps the current theme for next time (Save Theme)
 
 #ifdef GEODE_IS_MOBILE
 inline constexpr bool kMobile = true;

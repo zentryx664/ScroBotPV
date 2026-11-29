@@ -91,7 +91,9 @@ int themeIndex() {
 Theme const& theme() { return kThemes[themeIndex()]; }
 void setTheme(int i) {
     g_theme = std::clamp(i, 0, kThemeCount - 1);
-    Mod::get()->setSavedValue<int>("ui-theme", g_theme);
+}
+void commitTheme() {
+    Mod::get()->setSavedValue<int>("ui-theme", themeIndex());
 }
 
 ccColor3B rgb(ccColor4B c) { return {c.r, c.g, c.b}; }
