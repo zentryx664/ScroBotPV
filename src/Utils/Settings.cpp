@@ -5,7 +5,7 @@
 using namespace geode::prelude;
 
 namespace scro {
-char const* const kCategories[] = {"Global", "Player", "Level", "Visuals", "Labels", "FPS Boost"};
+char const* const kCategories[] = {"Global", "Player", "Level", "Visuals", "Labels", "FPS"};
 
 static std::deque<Option>& all() { static std::deque<Option> d; return d; }   // stable references
 
