@@ -60,6 +60,7 @@ class $modify(ScroMacroLayer, GJBaseGameLayer) {
             if (bot.state == BotState::Playing && !bot.injecting) return;
 
             int const frame = currentMacroFrame(this);
+            bot.frame = frame;
 
             if (fixClick.b && !bot.injecting) {
                 int const key = (down ? 1 : 0) | (button << 1) | (isPlayer1 ? 64 : 0);
@@ -92,9 +93,11 @@ class $modify(ScroMacroLayer, GJBaseGameLayer) {
         GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
 
         auto& bot = Bot::get();
-        if (!PlayLayer::get() || bot.state != BotState::Playing) return;
+        if (!PlayLayer::get()) return;
 
         int const frame = currentMacroFrame(this);
+        bot.frame = frame;
+        if (bot.state != BotState::Playing) return;
 
         // processCommands may run more than once for the same physics frame
         // (half ticks / interpolation). Dispatch each recorded frame once.
@@ -129,6 +132,7 @@ class $modify(ScroMacroPlay, PlayLayer) {
 
         auto& bot = Bot::get();
         int const frame = currentMacroFrame(this);
+        bot.frame = frame;
 
         if (bot.state == BotState::Recording) {
             while (!bot.actions.empty() && bot.actions.back().frame >= frame)
