@@ -30,6 +30,8 @@ public:
     BotState state = BotState::Idle;
     std::vector<Action> actions;
     size_t index = 0;
+    // Shared physics-frame counter used by Macro and Frame Counter.
+    int32_t frame = 0;
     bool injecting = false;
     std::string name;
     std::string levelName;
