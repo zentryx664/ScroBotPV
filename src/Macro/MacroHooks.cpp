@@ -42,16 +42,16 @@ class $modify(ScroMacroLayer, GJBaseGameLayer) {
             if (bot.state == BotState::Playing && !bot.injecting) return;          // lock manual input
             if (fixClick.b && !bot.injecting) {
                 int const key = (down ? 1 : 0) | (button << 1) | (isPlayer1 ? 64 : 0);
-                int const progress = m_gameState.m_currentProgress;
+                int const progress = bot.frame;
                 if (progress == g_lastProgress && key == g_lastKey) return;       // same input twice in one tick
                 g_lastProgress = progress;
                 g_lastKey = key;
             }
             if (down) labels::click();
-            if (down && scro::fc::enabled()) scro::fc::pressed(estimateWindow(bot, m_gameState.m_currentProgress), m_player1);
+            if (down && scro::fc::enabled()) scro::fc::pressed(estimateWindow(bot, bot.frame), m_player1);
             if (bot.state == BotState::Recording && m_player1 && !m_player1->m_isDead) {
                 Action a{};
-                a.frame = m_gameState.m_currentProgress;
+                a.frame = bot.frame;
                 a.button = button; a.down = down; a.p1 = isPlayer1;
                 bot.actions.push_back(a);
             }
@@ -60,9 +60,10 @@ class $modify(ScroMacroLayer, GJBaseGameLayer) {
     }
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
         auto& bot = Bot::get();
-        if (PlayLayer::get() && !isHalfTick) scro::fc::beforeStep(this);
-        if (bot.state == BotState::Playing && PlayLayer::get()) {
-            int const frame = m_gameState.m_currentProgress;
+        bool const physicsStep = !isHalfTick;
+        if (PlayLayer::get() && physicsStep) scro::fc::beforeStep(this);
+        if (physicsStep && bot.state == BotState::Playing && PlayLayer::get()) {
+            int const frame = bot.frame;
             while (bot.index < bot.actions.size() && bot.actions[bot.index].frame <= frame) {
                 auto const& a = bot.actions[bot.index++];
                 if (a.hasState) {
@@ -78,6 +79,9 @@ class $modify(ScroMacroLayer, GJBaseGameLayer) {
             if (bot.index >= bot.actions.size()) bot.state = BotState::Idle;
         }
         GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
+        // Advance only after the game has processed this full physics step.
+        // Half-ticks are render/interpolation work, not another input frame.
+        if (physicsStep && PlayLayer::get()) ++bot.frame;
     }
 };
 
@@ -87,7 +91,8 @@ class $modify(ScroMacroPlay, PlayLayer) {
         g_lastProgress = g_lastKey = -1;
         g_curFrame = g_prevFrame = -1;
         auto& bot = Bot::get();
-        int const frame = m_gameState.m_currentProgress;   // 0 on full restart, checkpoint frame otherwise
+        bot.frame = 0;
+        int const frame = bot.frame;
         if (bot.state == BotState::Recording) {
             while (!bot.actions.empty() && bot.actions.back().frame >= frame) bot.actions.pop_back();
         } else if (bot.state == BotState::Playing) {
