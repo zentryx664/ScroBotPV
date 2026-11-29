@@ -17,9 +17,10 @@ using Clock = std::chrono::steady_clock;
 namespace {
 constexpr int kBins = scro::fc::kBins;
 char const* const kNames[kBins] = {"0-1", "2", "3", "4", "5-6", "7-8", "9-12"};
+// Match the reference palette: red, orange, yellow, white, green, cyan, purple.
 ccColor3B const kColors[kBins] = {
-    {255, 70, 100}, {255, 170, 80}, {255, 240, 100}, {255, 255, 255},
-    {120, 240, 130}, {110, 185, 255}, {140, 120, 255},
+    {244, 68, 95}, {255, 180, 92}, {255, 242, 122}, {255, 255, 255},
+    {131, 242, 141}, {139, 216, 255}, {146, 125, 255},
 };
 constexpr int kSampleEvery = 120;           // steps between two samples of the player
 constexpr float kMaxTailSeconds = 30.f;     // how long (in real time) the level may keep going after the macro has ended
@@ -114,19 +115,31 @@ void correct(PlayerObject* p, PState const& s) {
 
 // ---- cues -------------------------------------------------------------------------------------
 
-void spawnSquare(PlayerObject* p, ccColor3B c) {
+void spawnRing(PlayerObject* p, ccColor3B c) {
     auto* parent = p ? p->getParent() : nullptr;
     if (!parent) return;
-    auto n = CCDrawNode::create();
-    float const s = 15.f;
-    CCPoint v[4] = {{-s, -s}, {s, -s}, {s, s}, {-s, s}};
-    ccColor4F col = ccc4f(c.r / 255.f, c.g / 255.f, c.b / 255.f, 1.f);
-    n->drawPolygon(v, 4, ccc4f(col.r, col.g, col.b, 0.14f), 2.f, col);
-    n->setPosition(p->getPosition());
-    n->setScale(1.6f);
-    parent->addChild(n, p->getZOrder() + 5);
-    n->runAction(CCEaseExponentialOut::create(CCScaleTo::create(0.14f, 1.f)));
-    n->runAction(CCSequence::create(CCDelayTime::create(1.8f), CCRemoveSelf::create(), nullptr));
+
+    auto ring = CCDrawNode::create();
+    constexpr int segments = 48;
+    constexpr float radius = 16.f;
+    constexpr float thickness = 3.5f;
+    constexpr float tau = 6.28318530718f;
+    auto color = ccc4f(c.r / 255.f, c.g / 255.f, c.b / 255.f, 1.f);
+
+    // Hollow outline built from short segments; the player stays visible inside.
+    for (int i = 0; i < segments; ++i) {
+        float const a0 = tau * static_cast<float>(i) / segments;
+        float const a1 = tau * static_cast<float>(i + 1) / segments;
+        CCPoint const from = {radius * std::cos(a0), radius * std::sin(a0)};
+        CCPoint const to = {radius * std::cos(a1), radius * std::sin(a1)};
+        ring->drawSegment(from, to, thickness, color);
+    }
+
+    ring->setPosition(p->getPosition());
+    ring->setScale(1.6f);
+    parent->addChild(ring, p->getZOrder() + 5);
+    ring->runAction(CCEaseExponentialOut::create(CCScaleTo::create(0.14f, 1.f)));
+    ring->runAction(CCSequence::create(CCDelayTime::create(1.8f), CCRemoveSelf::create(), nullptr));
 }
 
 void playClick(int window) {
@@ -197,6 +210,7 @@ bool writeFile(std::string const& name) {
     root.set("level", std::move(level));
     root.set("frames", mp::Value::integer(g.frames));
     root.set("seconds", mp::Value::real(g.seconds));
+    root.set("clicks", mp::Value::integer(g.clicks));
     mp::Value bins = mp::Value::array();
     for (int b : g.bins) bins.push(mp::Value::integer(b));
     root.set("bins", std::move(bins));
@@ -336,8 +350,7 @@ void scro::fc::beforeStep(GJBaseGameLayer* layer) {
         }
         return;
     }
-    while (g.sampleIndex < g.samples.size() && g.samples[g.sampleIndex].frame < frame) ++g.sampleIndex;
-    if (g.sampleIndex < g.samples.size() && g.samples[g.sampleIndex].frame == frame) {
+    while (g.sampleIndex < g.samples.size() && g.samples[g.sampleIndex].frame <= frame) {
         auto const& s = g.samples[g.sampleIndex++];
         correct(layer->m_player1, s.a);
         if (layer->m_gameState.m_isDualMode) correct(layer->m_player2, s.b);
@@ -495,6 +508,10 @@ bool scro::fc::loadFile(std::string const& name, std::string& error) {
         for (size_t i = 0; i < list->a.size() && i < static_cast<size_t>(kBins); ++i) g.bins[i] = static_cast<int>(list->a[i].integerOr(0));
     g.clicks = 0;
     for (int b : g.bins) g.clicks += b;
+    // Newer .fcm files preserve isolated clicks that have no measurable
+    // neighbouring press. Older files remain compatible via the bin sum.
+    if (auto total = root.get("clicks"))
+        g.clicks = static_cast<int>(total->integerOr(g.clicks));
     g.phase = Phase::Ready;
     return true;
 }
@@ -525,13 +542,16 @@ void scro::fc::setSound(bool on) { Mod::get()->setSavedValue<bool>("fc-sound", o
 
 void scro::fc::pressed(int window, PlayerObject* player) {
     if (g.phase != Phase::Reading && g.phase != Phase::Playing) return;
-    int w = std::clamp(window, 0, 12);
+    ++g.clicks;
+    g.dirty = true;
+    // A lone click has no neighbouring press, so it must not be falsely
+    // classified as a 1-frame or 12-frame window.
+    if (window <= 0) return;
+    int w = std::clamp(window, 1, 12);
     int b = binOf(w);
     g.bins[b]++;
-    g.clicks++;
-    g.dirty = true;
     if (g.phase != Phase::Playing) return;
-    if (squares()) spawnSquare(player, kColors[b]);
+    if (squares()) spawnRing(player, kColors[b]);
     if (sound()) playClick(w);
 }
 
