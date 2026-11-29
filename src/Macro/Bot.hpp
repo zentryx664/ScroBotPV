@@ -29,6 +29,7 @@ public:
     BotState state = BotState::Idle;
     std::vector<Action> actions;
     size_t index = 0;
+    int32_t frame = 0;           // completed physics steps in the current run, never level percentage
     bool injecting = false;
     std::string name;            // macro currently loaded, empty if it was never saved
     std::string levelName;       // level the loaded macro was made on (kept in the .gdr file)
