@@ -7,7 +7,7 @@ static auto& nodeath = scro::toggle("Visuals", "nodeath", "No Death Effect", "Sk
 
 class $modify(ScroNoDeath, PlayerObject) {
     void playDeathEffect() {
-        if (nodeath.b || scro::fps::boostFrames()) return;
+        if (nodeath.b) return;
         PlayerObject::playDeathEffect();
     }
 };

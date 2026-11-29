@@ -1,60 +1,44 @@
 #include "Hacks/FpsBoost.hpp"
 #include "Utils/Settings.hpp"
-#include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <vector>
-#include "Analysis/FrameCounter.hpp"
 #include "Core/Tick.hpp"
 
 using namespace geode::prelude;
-using Clock = std::chrono::steady_clock;
 
 namespace {
 struct FpsOptions {
     scro::Option& boost;
     scro::Option& target;
-    scro::Option& boostFrames;
+    scro::Option& tps;
 #ifdef GEODE_IS_MOBILE
     scro::Option& zeroDelay;
-#endif
-#ifdef GEODE_IS_ANDROID
-    scro::Option& precision;
 #endif
     scro::Option& diagnostics;
 
     FpsOptions()
-      : boost(scro::toggle("FPS Boost", "fpsboost", "FPS Boost",
+      : boost(scro::toggle("FPS", "fpsboost", "FPS Boost",
           "Locks the game at the Target FPS you choose (60 up to 1000): it will not run faster or slower than the target. Turn VSync off in the game's video settings for best results.", false, 10)),
-        target(scro::step("FPS Boost", "fpstarget", "Target FPS",
+        target(scro::step("FPS", "fpstarget", "Target FPS",
           "Frame rate to lock the game at. Once chosen it is held exactly: no drops below it, no going above it.", 1.f, 0.f, 8.f, 1.f, "", 20)),
-        boostFrames(scro::toggle("FPS Boost", "boostframes", "Boost Frames",
-          "Click between frames: your taps register at their exact moment between physics steps, which makes cube jumps and wave turns easier. Also lightens effects. Completions are sent as test runs while it is on.", false, 25)),
+        tps(scro::step("FPS", "tps", "TPS",
+          "Physics steps per second, from 60 to 240 (240 is the game's own rate). A lower TPS changes how the level plays, and a macro only matches the TPS it was made at. Anything other than 240 is sent as a test run.", 240.f, 60.f, 240.f, 10.f, "", 30)),
 #ifdef GEODE_IS_MOBILE
-        zeroDelay(scro::toggle("FPS Boost", "zdcbf", "Zero-Delay CBF",
-          "Mobile only. Uses the game's native click-between-steps behavior.", false, 28)),
+        zeroDelay(scro::toggle("FPS", "zdcbf", "Zero-Delay CBF",
+          "Mobile only. Uses the game's native click-between-steps behavior.", false, 40)),
 #endif
-#ifdef GEODE_IS_ANDROID
-        precision(scro::toggle("FPS Boost", "clickprec", "Click Precision",
-          "Applies every click at the exact moment you pressed it, even on laggy frames. Needs FPS Boost on.", false, 30)),
-#endif
-        diagnostics(scro::toggle("FPS Boost", "fpsdiag", "Frame-Time Diagnostics",
-          "Show smoothed frame time and recent frame-time peak in the in-level HUD.", false, 40)) {
+        diagnostics(scro::toggle("FPS", "fpsdiag", "Frame-Time Diagnostics",
+          "Show smoothed frame time and recent frame-time peak in the in-level HUD.", false, 50)) {
         target.names = {"60", "120", "144", "165", "240", "360", "480", "720", "1000"};
-        for (auto* option : {&boost, &target, &boostFrames}) option->section = "Frame Rate";
+        for (auto* option : {&boost, &target}) option->section = "Frame Rate";
+        tps.section = "Physics";
 #ifdef GEODE_IS_MOBILE
         zeroDelay.section = "Input";
 #endif
-#ifdef GEODE_IS_ANDROID
-        precision.section = "Input";
-#endif
         diagnostics.section = "Diagnostics";
-
-        // Safe Mode is no longer locked by Boost Frames. Completions are still sent as test runs while it is
-        // active (see SafeMode.cpp), so nothing is ever submitted.
         boost.onChange = target.onChange = [] { scro::fps::apply(); };
     }
 };
@@ -68,22 +52,6 @@ FpsOptions& options() {
 
 constexpr float kPresets[] = {60.f, 120.f, 144.f, 165.f, 240.f, 360.f, 480.f, 720.f, 1000.f};
 
-struct RawClick {
-    int button;
-    bool down;
-    bool player1;
-    Clock::time_point time;
-};
-
-std::vector<RawClick>& heldQueue() {
-    static std::vector<RawClick> value;
-    return value;
-}
-
-Clock::time_point& lastClickTime() {
-    static Clock::time_point value = Clock::now();
-    return value;
-}
 } // namespace
 
 void scro::fps::initOptions() {
@@ -93,19 +61,13 @@ void scro::fps::initOptions() {
     // Register tick callbacks only after the runtime and callback registry are ready.
     static bool registered = [] {
         static scro::tick::Reg regCbs(+[](PlayLayer* layer, float, bool) {
+#ifdef GEODE_IS_MOBILE
             if (!layer) return;
             auto& o = options();
             static bool saved = false;
             static bool originalBetweenSteps = false;
             static bool originalOnSteps = false;
-
-            bool active = false;
-#ifdef GEODE_IS_MOBILE
-            active = o.zeroDelay.b;
-#endif
-            active = active || (o.boost.b && o.boostFrames.b);
-
-            if (active) {
+            if (o.zeroDelay.b) {
                 if (!saved) {
                     saved = true;
                     originalBetweenSteps = layer->m_clickBetweenSteps;
@@ -118,6 +80,9 @@ void scro::fps::initOptions() {
                 layer->m_clickBetweenSteps = originalBetweenSteps;
                 layer->m_clickOnSteps = originalOnSteps;
             }
+#else
+            (void)layer;
+#endif
         });
 
         static scro::tick::Reg regFps(+[](PlayLayer*, float dt, bool) {
@@ -142,17 +107,8 @@ void scro::fps::initOptions() {
     (void)registered;
 }
 
-bool scro::fps::boostFrames() {
-    auto& o = options();
-    return o.boost.b && o.boostFrames.b;
-}
-
-[[maybe_unused]] static bool cbfActive() {
-    auto& o = options();
-#ifdef GEODE_IS_MOBILE
-    if (o.zeroDelay.b) return true;
-#endif
-    return scro::fps::boostFrames();
+float scro::fps::tps() {
+    return std::clamp(options().tps.f, 60.f, 240.f);
 }
 
 // ---- FPS control -------------------------------------------------------------------------
@@ -211,74 +167,5 @@ class $modify(ScroFpsLevel, PlayLayer) {
         PlayLayer::setupHasCompleted();
         auto& o = options();
         if (o.boost.b) scro::fps::apply();
-        // The tick callback reapplies click-between-steps after each level setup.
     }
 };
-
-// ---- Click Precision ---------------------------------------------------------------------
-namespace {
-struct Raw {
-    int button;
-    bool down;
-    bool player1;
-    Clock::time_point time;
-};
-
-std::vector<Raw>& rawClicks() {
-    static std::vector<Raw> value;
-    return value;
-}
-} // namespace
-
-#ifndef GEODE_IS_ANDROID
-bool scro::fps::precise() { return false; }   // the input queue is only held on Android
-#else
-bool scro::fps::precise() {
-    auto& o = options();
-    return o.boost.b && o.precision.b && !cbfActive();
-}
-#endif
-
-bool scro::fps::pending() { return !rawClicks().empty(); }
-
-void scro::fps::hold(int button, bool down, bool player1) {
-    auto& queue = rawClicks();
-    if (queue.size() >= 128) queue.erase(queue.begin(), queue.begin() + 64);
-    queue.push_back({button, down, player1, Clock::now()});
-}
-
-std::vector<scro::fps::Held> scro::fps::drain() {
-    auto now = Clock::now();
-    auto& previous = lastClickTime();
-    const float span = std::chrono::duration<float>(now - previous).count();
-
-    std::vector<Held> out;
-    auto& queue = rawClicks();
-    out.reserve(queue.size());
-    for (auto const& click : queue) {
-        float fraction = 0.f;
-        if (span > 0.f && span < 0.25f) {
-            fraction = std::clamp(
-                std::chrono::duration<float>(click.time - previous).count() / span,
-                0.f, 1.f
-            );
-        }
-        out.push_back({click.button, click.down, click.player1, fraction});
-    }
-    queue.clear();
-    previous = now;
-    return out;
-}
-
-#ifdef GEODE_IS_ANDROID
-class $modify(ScroFpsQueue, GJBaseGameLayer) {
-    void queueButton(int button, bool down, bool isPlayer1, double timestamp) {
-        if (!scro::fps::g_bypass && PlayLayer::get()) scro::fc::arrive();
-        if (!scro::fps::g_bypass && scro::fps::precise() && PlayLayer::get()) {
-            scro::fps::hold(button, down, isPlayer1);
-            return;
-        }
-        GJBaseGameLayer::queueButton(button, down, isPlayer1, timestamp);
-    }
-};
-#endif

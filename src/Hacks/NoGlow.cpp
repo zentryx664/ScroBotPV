@@ -1,4 +1,3 @@
-#include "Hacks/FpsBoost.hpp"
 #include "Utils/Settings.hpp"
 #include <Geode/modify/GameObject.hpp>
 using namespace geode::prelude;
@@ -8,7 +7,7 @@ static auto& noglow = scro::toggle("Visuals", "noglow", "No Glow", "Remove glow 
 class $modify(ScroNoGlow, GameObject) {
     void addGlow(std::string frame) {
         static auto* smoothOpt = &scro::find("smooth");
-        if (noglow.b || smoothOpt->b || scro::fps::boostFrames()) return;
+        if (noglow.b || smoothOpt->b) return;
         GameObject::addGlow(frame);
     }
 };
