@@ -20,7 +20,3 @@ endif()
 add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
 setup_geode_mod(${PROJECT_NAME})
 
-# Screen recording uses EGL and OpenGL ES on Android
-if (ANDROID)
-    target_link_libraries(${PROJECT_NAME} GLESv2 EGL)
-endif()
