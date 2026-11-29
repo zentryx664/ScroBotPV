@@ -48,15 +48,11 @@ class $modify(ScroMacroLayer, GJBaseGameLayer) {
                 g_lastKey = key;
             }
             if (down) labels::click();
-            if (scro::fc::enabled()) {
-                int const window = estimateWindow(bot, m_gameState.m_currentProgress);
-                if (down) scro::fc::pressed(window, m_player1);
-            }
+            if (down && scro::fc::enabled()) scro::fc::pressed(estimateWindow(bot, m_gameState.m_currentProgress), m_player1);
             if (bot.state == BotState::Recording && m_player1 && !m_player1->m_isDead) {
                 Action a{};
                 a.frame = m_gameState.m_currentProgress;
-                a.button = button; a.down = down; a.p1 = isPlayer1; a.hasState = 1;
-                a.a = grab(m_player1); a.b = grab(m_player2);
+                a.button = button; a.down = down; a.p1 = isPlayer1;
                 bot.actions.push_back(a);
             }
         }
@@ -64,7 +60,7 @@ class $modify(ScroMacroLayer, GJBaseGameLayer) {
     }
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
         auto& bot = Bot::get();
-        if (PlayLayer::get()) scro::fc::step(isHalfTick);
+        if (PlayLayer::get() && !isHalfTick) scro::fc::beforeStep(this);
         if (bot.state == BotState::Playing && PlayLayer::get()) {
             int const frame = m_gameState.m_currentProgress;
             while (bot.index < bot.actions.size() && bot.actions[bot.index].frame <= frame) {
@@ -92,7 +88,6 @@ class $modify(ScroMacroPlay, PlayLayer) {
         g_curFrame = g_prevFrame = -1;
         auto& bot = Bot::get();
         int const frame = m_gameState.m_currentProgress;   // 0 on full restart, checkpoint frame otherwise
-        if (frame == 0) scro::fc::reset();                 // a fresh run starts a fresh count
         if (bot.state == BotState::Recording) {
             while (!bot.actions.empty() && bot.actions.back().frame >= frame) bot.actions.pop_back();
         } else if (bot.state == BotState::Playing) {
