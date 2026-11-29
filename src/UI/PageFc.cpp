@@ -18,13 +18,28 @@ void paragraph(Page& p, std::string const& text, ccColor4B color) {
     for (auto const& line : wrap(text, kSize.line, p.width() - kSize.pad * 2.f - 6.f, 5)) p.rowLabel(line, color);
 }
 
-// the frame windows of every click, low to high
+// Reference-style frame windows, from slowest to fastest.
 void bins(Page& p, fc::Status const& st) {
-    p.rowHeading("Marked frames, low to high");
-    for (int i = 0; i < fc::kBins; ++i) {
+    static char const* const details[fc::kBins] = {
+        "~240Hz FP  (0.0-8.3ms)",
+        "~120Hz FP  (4.2-12.5ms)",
+        "~80Hz FP   (8.3-16.7ms)",
+        "~60Hz FP   (12.5-20.8ms)",
+        "~40Hz FP   (16.7-29.2ms)",
+        "~30Hz FP   (25.0-37.5ms)",
+        "~20Hz FP   (33.3-54.2ms)"
+    };
+
+    p.rowHeading("Click frame windows");
+    p.rowLabel("Estimated input pace, not display FPS", theme().muted);
+    int measured = 0;
+    for (int i = fc::kBins - 1; i >= 0; --i) {
         auto c = fc::binColor(i);
-        p.rowLabel(fmt::format("{} frames   {}", fc::binName(i), st.bins[i]), ccColor4B{c.r, c.g, c.b, 255});
+        measured += st.bins[i];
+        p.rowLabel(fmt::format("{} frames  {}  |  {}", fc::binName(i), details[i], st.bins[i]),
+            ccColor4B{c.r, c.g, c.b, 255});
     }
+    p.rowLabel(fmt::format("Unmeasured isolated clicks: {}", std::max(0, st.clicks - measured)), theme().muted);
 }
 }
 
@@ -65,7 +80,7 @@ void buildFcModal(Page& p, Overlay& overlay) {
             if (!st.error.empty()) paragraph(p, st.error, ccColor4B{255, 190, 95, 255});
             bins(p, st);
             p.rowHeading("Show while it plays");
-            p.rowToggle("Square", fc::squares(), [o] { fc::setSquares(!fc::squares()); o->refresh(); });
+            p.rowToggle("Ring", fc::squares(), [o] { fc::setSquares(!fc::squares()); o->refresh(); });
             p.rowToggle("Sound", fc::sound(), [o] { fc::setSound(!fc::sound()); o->refresh(); });
             p.rowCells({
                 {"Start Auto Play", Btn::Accent, [o] {
