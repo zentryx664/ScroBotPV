@@ -54,14 +54,14 @@ std::string Option::text() const {
 void load() {
     auto m = Mod::get();
     for (auto& o : all()) {
-        if (o.kind == Kind::Toggle) o.b = m->getSavedValue<bool>(o.id, o.b);
+        if (o.kind == Kind::Toggle) { o.b = m->getSavedValue<bool>(o.id, o.b); o.keybind = m->getSavedValue<int>(o.id + "-key", 0); }
         else if (o.kind == Kind::Step) o.f = m->getSavedValue<float>(o.id, o.f);
     }
 }
 void save() {
     auto m = Mod::get();
     for (auto& o : all()) {
-        if (o.kind == Kind::Toggle) m->setSavedValue(o.id, o.b);
+        if (o.kind == Kind::Toggle) { m->setSavedValue(o.id, o.b); m->setSavedValue(o.id + "-key", o.keybind); }
         else if (o.kind == Kind::Step) m->setSavedValue(o.id, o.f);
     }
 }

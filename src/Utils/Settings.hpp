@@ -13,6 +13,7 @@ struct Option {
     Kind kind = Kind::Toggle;
     int order = 0;
     bool b = false, defB = false;
+    int keybind = 0; // 0 = unassigned; physical key code for toggle options
     float f = 0, defF = 0, mn = 0, mx = 1, st = 1;
     std::vector<std::string> names;          // optional labels for Step values
     std::function<void()> action;            // Kind::Action
