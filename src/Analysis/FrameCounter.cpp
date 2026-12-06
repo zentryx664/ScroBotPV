@@ -544,10 +544,11 @@ void scro::fc::pressed(int window, PlayerObject* player) {
     if (g.phase != Phase::Reading && g.phase != Phase::Playing) return;
     ++g.clicks;
     g.dirty = true;
-    // A lone click has no neighbouring press, so it must not be falsely
-    // classified as a 1-frame or 12-frame window.
-    if (window <= 0) return;
-    int w = std::clamp(window, 1, 12);
+    // Only classify measured press spacings represented by the current bins.
+    // Zero/negative values and values above 12 remain unclassified; do not
+    // squeeze them into the 0-1 or 9-12 groups and distort the distribution.
+    if (window <= 0 || window > 12) return;
+    int w = window;
     int b = binOf(w);
     g.bins[b]++;
     if (g.phase != Phase::Playing) return;
