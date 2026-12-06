@@ -2,7 +2,7 @@
 #include "Utils/Settings.hpp"
 using namespace geode::prelude;
 
-static scro::Option& hb = scro::toggle("Visuals", "hitboxes", "Hitboxes", "Draw collision outlines.", false, 10);
+static scro::Option& hb = scro::toggle("Visuals", "hitboxes", "Show Hitboxes", "Draw collision outlines.", false, 10);
 static bool _setup = (hb.onChange = [] {
     if (hb.b) return;
     if (auto pl = PlayLayer::get()) {
