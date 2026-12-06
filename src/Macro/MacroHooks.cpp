@@ -68,7 +68,11 @@ int estimateWindow(Bot const& bot, size_t actionIndex) {
     if (previousGap == std::numeric_limits<int>::max() &&
         nextGap == std::numeric_limits<int>::max()) return 0;
     int const gap = std::min(previousGap, nextGap);
-    return std::clamp(gap, 1, kMax);
+
+    // Only a neighbouring press within the supported 1-12 step range is
+    // measurable here. Saturating larger gaps to 12 falsely classified
+    // ordinary, widely-spaced clicks as the loosest frame window.
+    return gap >= 1 && gap <= kMax ? gap : 0;
 }
 }
 
