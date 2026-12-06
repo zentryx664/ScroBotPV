@@ -191,7 +191,7 @@ void Overlay::drawOne(Win& w) {
 void Overlay::redrawFor(std::string const& id) {
     if (!m_open) return;
     // Auto / Editor windows depend on each other, everything else only on itself.
-    if (id != "Auto" && id != "Editor" && id != "Theme" && id != "Frame Counter" && id != "Rename") {
+    if (id != "Auto" && id != "Editor" && id != "Theme" && id != "Keybinds" && id != "Frame Counter" && id != "Rename") {
         for (auto& w : m_wins) if (w.id == id) { drawOne(w); return; }
     }
     drawAll();
@@ -236,6 +236,7 @@ void Overlay::makeWindows() {
     add("Auto", 1.35f, [this](Page& p) { buildAuto(p, *this); });
     add("Editor", kMobile ? 1.9f : 2.1f, [this](Page& p) { buildEditor(p, *this); });
     add("Theme", 1.2f, [this](Page& p) { buildTheme(p, *this); });
+    add("Keybinds", 1.2f, [this](Page& p) { buildKeybinds(p, *this); });
     add("Frame Counter", kMobile ? 1.9f : 2.3f, [this](Page& p) { buildFcModal(p, *this); });
     add("Rename", kMobile ? 2.4f : 2.8f, [this](Page& p) { buildRename(p, *this); });
     m_wins[m_wins.size() - 2].modal = true;
@@ -898,6 +899,7 @@ void Overlay::keyDown(enumKeyCodes key, double) {
         if (renameKey(static_cast<int>(key))) { m_tappedId = "Rename"; refresh(); m_tappedId.clear(); }
         return;
     }
+    if (keybindKeyDown(static_cast<int>(key))) { refresh(); return; }
     if (key == KEY_Tab) m_tabHeld = true;
     else if (key == KEY_W && m_tabHeld) toggle();
 }

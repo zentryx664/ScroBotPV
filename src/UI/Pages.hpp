@@ -8,6 +8,8 @@ void buildOptions(Page& page, Overlay& overlay, std::string const& category, boo
 void buildAuto(Page& page, Overlay& overlay);
 void buildEditor(Page& page, Overlay& overlay);
 void buildTheme(Page& page, Overlay& overlay);
+void buildKeybinds(Page& page, Overlay& overlay);
+bool keybindKeyDown(int keyCode);
 void buildFcModal(Page& page, Overlay& overlay);
 void buildRename(Page& page, Overlay& overlay);
 

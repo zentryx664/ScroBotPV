@@ -31,7 +31,7 @@ void bins(Page& p, fc::Status const& st) {
     };
 
     p.rowHeading("Click frame windows");
-    p.rowLabel("Estimated input pace, not display FPS", theme().muted);
+    p.rowLabel("Estimated macro press spacing, not measured acceptance windows or display FPS", theme().muted);
     int measured = 0;
     for (int i = fc::kBins - 1; i >= 0; --i) {
         auto c = fc::binColor(i);
@@ -39,7 +39,7 @@ void bins(Page& p, fc::Status const& st) {
         p.rowLabel(fmt::format("{} frames  {}  |  {}", fc::binName(i), details[i], st.bins[i]),
             ccColor4B{c.r, c.g, c.b, 255});
     }
-    p.rowLabel(fmt::format("Unmeasured isolated clicks: {}", std::max(0, st.clicks - measured)), theme().muted);
+    p.rowLabel(fmt::format("Unclassified clicks (no nearby press within 12 steps): {}", std::max(0, st.clicks - measured)), theme().muted);
 }
 }
 
