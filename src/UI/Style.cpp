@@ -88,12 +88,51 @@ int themeIndex() {
     if (g_theme < 0) g_theme = std::clamp(Mod::get()->getSavedValue<int>("ui-theme", 0), 0, kThemeCount - 1);
     return g_theme;
 }
-Theme const& theme() { return kThemes[themeIndex()]; }
+bool christmas() {
+    static scro::Option* o = &scro::find("christmas");
+    return o->b;
+}
+
+namespace {
+// The glass look: dark themes are mixed with black and made see-through, light ones only see-through.
+Theme glass(Theme t) {
+    auto mix = [](ccColor4B c, float k) {
+        return ccColor4B{static_cast<GLubyte>(c.r * (1.f - k)), static_cast<GLubyte>(c.g * (1.f - k)),
+                         static_cast<GLubyte>(c.b * (1.f - k)), c.a};
+    };
+    bool dark = (t.bg.r + t.bg.g + t.bg.b) < 330;
+    if (dark) { t.bg = mix(t.bg, 0.55f); t.card = mix(t.card, 0.35f); }
+    t.bg.a = 150;
+    t.card.a = 160;
+    return t;
+}
+Theme const kXmas = {"Christmas", {18, 10, 12, 255}, {52, 18, 22, 255}, {120, 34, 40, 255}, {255, 255, 255, 255},
+    {255, 205, 205, 255}, {232, 48, 62, 255}, {255, 255, 255, 255}, {72, 78, 72, 255}};
+}
+
+Theme const& theme() {
+    static Theme cur = glass(kThemes[0]);
+    static int key = -1;
+    int k = themeIndex() * 2 + (christmas() ? 1 : 0);
+    if (k != key) {
+        key = k;
+        cur = glass(christmas() ? kXmas : kThemes[themeIndex()]);
+    }
+    return cur;
+}
+
+CCDrawNode* shadow(float w, float h) {
+    auto n = CCDrawNode::create();
+    for (int i = 5; i >= 1; --i) {                       // large and faint first, small and darker last
+        float e = static_cast<float>(i) * 1.7f;
+        CCPoint q[4] = {{-e, -e - 1.5f}, {w + e, -e - 1.5f}, {w + e, h + e - 1.5f}, {-e, h + e - 1.5f}};
+        n->drawPolygon(q, 4, ccc4f(0.f, 0.f, 0.f, 0.075f), 0.f, ccc4f(0, 0, 0, 0));
+    }
+    return n;
+}
 void setTheme(int i) {
     g_theme = std::clamp(i, 0, kThemeCount - 1);
-}
-void commitTheme() {
-    Mod::get()->setSavedValue<int>("ui-theme", themeIndex());
+    Mod::get()->setSavedValue<int>("ui-theme", g_theme);
 }
 
 ccColor3B rgb(ccColor4B c) { return {c.r, c.g, c.b}; }

@@ -16,8 +16,7 @@ int themeCount();
 Theme const& themeAt(int index);
 Theme const& theme();
 int themeIndex();
-void setTheme(int index);          // applies the theme for now
-void commitTheme();                // keeps the current theme for next time (Save Theme)
+void setTheme(int index);
 
 #ifdef GEODE_IS_MOBILE
 inline constexpr bool kMobile = true;
@@ -43,7 +42,9 @@ inline float titleHeight() { return kSize.title * tabScale(); }
 // "Gradient" (Theme): colours the window title bars. gradientIndex() == 0 means off.
 int gradientIndex();
 int gradientCount();
-CCDrawNode* gradientBar(float w, float h);          // horizontal gradient rectangle (origin bottom-left)
+CCDrawNode* gradientBar(float w, float h);
+bool christmas();                                    // Christmas theme on
+CCDrawNode* shadow(float w, float h);                // soft drop shadow behind a w x h rectangle (origin bottom-left)          // horizontal gradient rectangle (origin bottom-left)
 
 inline constexpr char const* kFont = "chatFont.fnt";
 

@@ -34,10 +34,6 @@ public:
     void resetLayout();
     void openWindow(std::string const& id); // expand a window and bring it to the front
     void setInfo(std::string const& text);  // line shown at the bottom of the screen
-    void showModal(std::string const& id, bool black);   // a centred window that blocks the others
-    void closeModal();
-    bool modalActive() const { return m_modal >= 0; }
-    void savePreset();                      // keep the theme, sizes and layout for next time
 
     void registerWithTouchDispatcher() override;
     bool ccTouchBegan(CCTouch* t, CCEvent* e) override;
@@ -58,8 +54,8 @@ private:
         float width = 0.f;
         float x = 0.f, y = 0.f;             // top-left corner, in menu coordinates
         bool collapsed = false;
+        bool hidden = false;                // not shown (panel mode: only the active tab is)
         bool placed = false;                // has a position (saved or computed)
-        bool modal = false;                 // shown on its own, centred, over a dimmed screen
         float scroll = 0.f;
         float contentH = 0.f, bodyH = 0.f;
         CCNode* node = nullptr;
@@ -68,6 +64,7 @@ private:
         std::vector<Hit> hits;
     };
     enum class Zone { None, Ball, Title, Body };
+    struct Flake { float x, y, speed, size, phase; };
 
     bool setup();
     void makeWindows();
@@ -78,6 +75,14 @@ private:
     void cullWindow(Win& w);                 // hide rows outside the scroll window (fewer draw calls)
     void drawOne(Win& w);
     void pulseBall();
+    // mobile / iOS: one panel with the tab list on the left and the options of the chosen tab on the right
+    void buildRail(Page& p);
+    void selectTab(std::string const& id);
+    void syncHidden();
+    void placePanel();
+    void savePanel();
+    Win* findWin(std::string const& id);
+    void tickSnow(float dt);
     void drawAll();
     void applyPositions();
     void layout();
@@ -89,9 +94,8 @@ private:
     void clampWindow(Win& w);
     void bringToFront(size_t index);
     void resolveOverlap(Win& w);             // move a dropped window to the nearest free spot
-    bool shown(Win const& w) const;          // modal windows only while they are open
-    void updateBall();                       // the ball is hidden while a level is being played
 public:
+    void applyChristmas();                   // snow and tree on / off
     void flushSave();                        // write the saved positions to disk now
 private:
     float menuScale() const;
@@ -105,15 +109,21 @@ private:
     void tapWindow(Win& w, CCPoint menuPoint);
     std::uint64_t signature() const;
 
+    bool m_panel = style::kMobile;          // panel layout (phones and tablets); windows on desktop
+    std::string m_active = "Global";        // tab shown in the panel
+    float m_panelX = -1000.f, m_panelY = -1000.f;   // panel top-left, menu coordinates
+    float m_panelFx = -1000.f, m_panelFy = -1000.f; // remembered share of the screen
+    CCDrawNode* m_snow = nullptr;
+    CCNode* m_tree = nullptr;
+    std::vector<Flake> m_flakes;
+    float m_snowTime = 0.f;
+
     std::vector<Win> m_wins;
     std::vector<size_t> m_order;            // back to front
     CCNode* m_menuAnim = nullptr;           // open/close animation, scales around the ball
     CCNode* m_menu = nullptr;               // scaled container for the windows
     std::string m_tappedId;                 // window whose button is being handled
     CCNode* m_ball = nullptr;
-    CCLayerColor* m_black = nullptr;        // covers the screen behind a black modal
-    int m_modal = -1;                       // index of the open modal window
-    float m_modalPoll = 0.f;
     CCNode* m_info = nullptr;
     std::string m_infoText;
     float m_infoLeft = 0.f;
