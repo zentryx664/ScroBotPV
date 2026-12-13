@@ -86,6 +86,17 @@ void buildMacro(Page& p, Overlay& overlay) {
         o->setInfo("Frame Counter: the macro reads the frame window of every click while it plays.");
         o->refresh();
     });
+    {
+        bool const busy = scro::fc::analyzing();
+        std::function<void()> analyze = [o] {
+            if (scro::fc::analyzing()) scro::fc::cancelAnalysis(); else scro::fc::startAnalysis();
+            o->setInfo("Analyze Macro: re-plays every click from a saved state, earlier and later, to measure its real frame window.");
+            o->refresh();
+        };
+        p.rowAction(busy ? "Cancel Analysis" : "Analyze Macro", busy ? Btn::Danger : Btn::Accent,
+                    (busy || (!bot.actions.empty() && !rec)) ? analyze : std::function<void()>());
+        p.rowLabel(scro::fc::analysisStatus(), t.muted);
+    }
     p.rowHeading("Record");
     p.rowCells({
         {rec ? "Stop" : "Record", rec ? Btn::Danger : Btn::Accent, [o] { toggleMode(o, BotState::Recording); }},
