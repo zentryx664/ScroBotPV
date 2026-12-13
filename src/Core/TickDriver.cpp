@@ -1,12 +1,10 @@
-TickDriver
- · CPP
 #include "Core/Tick.hpp"
 #include "Hacks/FpsBoost.hpp"
 #include "Hacks/FrameStep.hpp"
 #include "Analysis/FrameCounter.hpp"
 #include <Geode/modify/GJBaseGameLayer.hpp>
 using namespace geode::prelude;
- 
+
 // The single update hook: Freeze / Frame Step, Click Precision, and every registered tick.
 class $modify(ScroTickLayer, GJBaseGameLayer) {
     void releaseHeld(scro::fps::Held const& h) {
@@ -17,10 +15,10 @@ class $modify(ScroTickLayer, GJBaseGameLayer) {
     void update(float dt) {
         auto pl = PlayLayer::get();
         if (!pl) return GJBaseGameLayer::update(dt);
- 
+
         scro::fc::frameBegin(dt);
         struct FrameEnd { ~FrameEnd() { scro::fc::frameEnd(); } } frameEnd;
- 
+
         if (scro::stepper::frozen()) {
             if (scro::fps::pending()) for (auto& h : scro::fps::drain()) releaseHeld(h);
             if (scro::stepper::consume()) GJBaseGameLayer::update(1.f / 60.f);
@@ -42,4 +40,3 @@ class $modify(ScroTickLayer, GJBaseGameLayer) {
         scro::tick::run(pl, dt, false);
     }
 };
- 
