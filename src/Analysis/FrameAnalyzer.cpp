@@ -21,9 +21,9 @@ constexpr int kMaxEarly = 12;       // how far a click is moved earlier / later 
 constexpr int kMaxLate = 12;
 constexpr int kTail = 24;           // frames the run has to survive after the moved click's release
 
-struct Result { int window = -1, early = 0, late = 0; };
+struct ClickResult { int window = -1, early = 0, late = 0; };
 enum class Phase { Boot, Sweep, TrialLoad, TrialRun };
-enum class Step { Reached, Died, OutOfTime };
+enum class StepStatus { Reached, Died, OutOfTime };
 
 struct Job {
     bool active = false;
@@ -39,12 +39,12 @@ struct Job {
     int early = 0, late = 0;
     int horizon = 0;
     size_t releaseIdx = SIZE_MAX;
-    std::vector<Result> res;
+    std::vector<ClickResult> res;
     std::string message;
 } J;
 
 bool g_died = false, g_stepping = false;
-std::vector<Result> g_results;       // result per action index of the analyzed macro
+std::vector<ClickResult> g_results;       // result per action index of the analyzed macro
 size_t g_sigSize = 0;
 int g_sigLast = -1;
 std::string g_status = "Not analyzed";
@@ -52,11 +52,11 @@ int g_percent = -1;
 
 int progressOf(PlayLayer* pl) { return pl->m_gameState.m_currentProgress; }
 
-Step stepTo(int frame, Clock::time_point deadline) {
+StepStatus stepTo(int frame, Clock::time_point deadline) {
     auto* pl = J.pl;
     while (progressOf(pl) < frame) {
-        if (g_died) return Step::Died;
-        if (Clock::now() > deadline) return Step::OutOfTime;
+        if (g_died) return StepStatus::Died;
+        if (Clock::now() > deadline) return StepStatus::OutOfTime;
         int const before = progressOf(pl);
         int guard = 0;
         do {                                           // one physics step per call; retry if the game kept the time
@@ -64,9 +64,9 @@ Step stepTo(int frame, Clock::time_point deadline) {
             pl->update(1.f / 240.f);
             g_stepping = false;
         } while (progressOf(pl) == before && !g_died && ++guard < 8);
-        if (progressOf(pl) == before && !g_died) return Step::Died;   // not advancing: give up
+        if (progressOf(pl) == before && !g_died) return StepStatus::Died;   // not advancing: give up
     }
-    return g_died ? Step::Died : Step::Reached;
+    return g_died ? StepStatus::Died : StepStatus::Reached;
 }
 
 void endJob(bool keepResults) {
@@ -215,7 +215,7 @@ void scro::fc::startAnalysis() {
     J.active = true;
     J.pl = pl;
     J.orig = bot.actions;
-    J.res.assign(J.orig.size(), Result());
+    J.res.assign(J.orig.size(), ClickResult());
     for (size_t i = 0; i < J.orig.size(); ++i) if (J.orig[i].down) J.presses.push_back(i);
     if (J.presses.empty()) { J.active = false; return fail("The macro has no clicks"); }
     g_died = false;
@@ -248,8 +248,8 @@ void scro::fc::analyzeFrame() {
             if (now > press) { ++J.k; break; }             // several clicks on one frame: measured once
             int const target = std::max(now, press - kMaxEarly);
             auto st = stepTo(target, deadline);
-            if (st == Step::OutOfTime) return;
-            if (st == Step::Died) { stopWith(fmt::format("Macro died at frame {} (click {}); analysis stopped", progressOf(J.pl), J.k + 1)); return; }
+            if (st == StepStatus::OutOfTime) return;
+            if (st == StepStatus::Died) { stopWith(fmt::format("Macro died at frame {} (click {}); analysis stopped", progressOf(J.pl), J.k + 1)); return; }
             J.cp = J.pl->createCheckpoint();
             J.cpFrame = progressOf(J.pl);
             setupClick();
@@ -264,8 +264,8 @@ void scro::fc::analyzeFrame() {
         case Phase::TrialRun: {
             int const hz = J.horizon + (J.kind == 2 ? J.shift : 0);
             auto st = stepTo(hz, deadline);
-            if (st == Step::OutOfTime) return;
-            nextTrial(st == Step::Reached);
+            if (st == StepStatus::OutOfTime) return;
+            nextTrial(st == StepStatus::Reached);
             break;
         }
         }
